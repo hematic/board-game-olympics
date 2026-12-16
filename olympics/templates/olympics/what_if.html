@@ -1,4 +1,4 @@
-<details id="what-if" open>
+<details id="what-if">
   <summary>What if? Explore remaining games</summary>
   <p>Try hypothetical finishes. Nothing here is saved or changes the official standings.</p>
   {% if scenario_unconfigured %}
@@ -37,11 +37,21 @@
       <thead><tr>
         <th scope="col">Competitor</th><th scope="col">Current points</th>
         <th scope="col">{% if scenario_unconfigured %}Current + configured maximum{% else %}Maximum final points{% endif %}</th>
+        {% if not scenario_unconfigured %}<th scope="col">1st-place status</th>{% endif %}
         <th scope="col">Scenario points</th><th scope="col">Scenario rank</th>
       </tr></thead>
       <tbody id="scenario-standings">
         {% for rank, name, current, maximum in scenario_rows %}
-          <tr data-current="{{ current }}"><th scope="row">{{ name }}</th><td>{{ current }}</td><td>{{ maximum }}</td><td>{{ current }}</td><td>{{ rank }}</td></tr>
+          <tr data-current="{{ current }}" data-name="{{ name }}">
+            <th scope="row">{{ name }}</th>
+            <td>{{ current }}</td>
+            <td>{{ maximum }}</td>
+            {% if not scenario_unconfigured %}
+              <td>{% if maximum >= scenario_leader_points %}<span class="contender-badge contender-badge--in">In contention</span>{% else %}<span class="contender-badge contender-badge--out">Eliminated</span>{% endif %}</td>
+            {% endif %}
+            <td class="scenario-pts">{{ current }}</td>
+            <td class="scenario-rank">{{ rank }}</td>
+          </tr>
         {% endfor %}
       </tbody>
     </table>
@@ -74,13 +84,13 @@
         if (valid) places.forEach((place, index) => { totals[index] += awards[place - 1] ?? 0; });
       }
 
-      const ordered = rows.map((row, index) => ({row, total: totals[index]}))
-        .sort((a, b) => b.total - a.total);
+      const ordered = rows.map((row, index) => ({row, name: row.dataset.name, total: totals[index]}))
+        .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
       let rank = 1;
       ordered.forEach(({row, total}, index) => {
         if (index && total !== ordered[index - 1].total) rank = index + 1;
-        row.cells[3].textContent = invalid ? "\u2014" : total;
-        row.cells[4].textContent = invalid ? "\u2014" : rank;
+        row.querySelector(".scenario-pts").textContent = invalid ? "\u2014" : total;
+        row.querySelector(".scenario-rank").textContent = invalid ? "\u2014" : rank;
         if (!invalid) tbody.append(row);
       });
       status.textContent = invalid ? "Fix the placements shown above to see scenario standings."

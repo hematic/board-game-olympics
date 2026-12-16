@@ -103,6 +103,55 @@
     .vote-control select { width: 100%; border-color: #96764e; }
     .ballot-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .8rem 0; }
     .ballot-actions p { margin: 0; color: var(--muted); }
+    .ballot-status-banner { padding: .6rem .85rem; border-radius: .55rem; border: 1px solid #70967c; background: #1d3528; color: #d3efda; font-weight: 650; margin: .65rem 0; }
+    .notice-banner { padding: .75rem 1rem; border-radius: .65rem; border: 1px solid #987147; background: #2a241b; color: var(--cream); margin: .85rem 0; }
+    .warning-banner { padding: .75rem 1rem; border-radius: .65rem; border: 1px solid #a97577; background: #331e23; color: #f4c3c5; margin: .85rem 0; }
+    .game-card--ranked { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); }
+    .rank-pill { display: inline-block; margin-bottom: .5rem; padding: .15rem .55rem; border-radius: 2rem; background: #3b2d1b; border: 1px solid var(--gold); color: var(--gold); font-size: .78rem; font-weight: 750; }
+    .status-badge { display: inline-block; padding: .15rem .55rem; border-radius: 2rem; font-size: .76rem; font-weight: 700; border: 1px solid var(--line); color: var(--muted); margin-bottom: .45rem; }
+    .status-badge--up_next { border-color: #987147; background: #2f2519; color: var(--gold); }
+    .status-badge--in_progress { border-color: #70967c; background: #21382c; color: #d3efda; }
+    .status-badge--completed { border-color: #5b7163; background: #18231d; color: var(--muted); }
+    .ballot-sticky {
+      position: sticky; top: .5rem; z-index: 20; margin: .75rem 0; padding: .7rem .95rem;
+      border: 1px solid #977144; border-radius: .75rem; background: #131e18f2; backdrop-filter: blur(8px);
+      box-shadow: 0 .6rem 1.5rem #0006;
+    }
+    .ballot-sticky-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .85rem; }
+    .ballot-sticky-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .85rem; font-size: .9rem; }
+    .ballot-sticky-meta strong { color: var(--gold); }
+    .ballot-sticky-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+    .ballot-sticky details { margin-top: .55rem; border-top: 1px solid var(--line); padding-top: .5rem; }
+    .ballot-sticky summary { cursor: pointer; color: var(--gold); font-size: .88rem; font-weight: 650; }
+    .ballot-sticky ol { margin: .45rem 0 0; padding-left: 1.35rem; font-size: .9rem; }
+    .ballot-sticky li { margin: .2rem 0; }
+    .button-secondary { display: inline-block; padding: .48rem .85rem; border: 1px solid var(--line); border-radius: .5rem; color: var(--cream); background: #19251e; font-weight: 650; text-decoration: none; cursor: pointer; font-size: .9rem; }
+    .button-secondary:hover { background: #223329; color: var(--gold); }
+    .filter-bar { display: flex; flex-wrap: wrap; gap: .6rem .85rem; align-items: end; margin: .75rem 0 1rem; }
+    .filter-bar label { margin-bottom: .2rem; font-size: .88rem; color: var(--muted); }
+    .filter-bar input, .filter-bar select { min-height: 2.35rem; }
+    .game-details { margin: .55rem 0; }
+    .game-details summary { cursor: pointer; color: var(--gold); font-size: .88rem; font-weight: 650; }
+    .game-details > div { margin-top: .45rem; }
+    .edition-notes { padding: .55rem .75rem; border-inline-start: 2px solid var(--gold); background: #141e18; border-radius: 0 .45rem .45rem 0; margin: .6rem 0; font-size: .92rem; }
+    .eliminated-section { margin-top: 1.5rem; border: 1px solid var(--line); border-radius: .8rem; padding: .9rem 1.15rem; background: #141e18; }
+    .eliminated-section summary { cursor: pointer; color: var(--gold); font-family: var(--display); font-size: 1.2rem; font-weight: 700; }
+    .preset-row { display: flex; flex-wrap: wrap; gap: .45rem; margin: .5rem 0 1rem; }
+    .preset-row button { padding: .38rem .7rem; font-size: .85rem; background: #1d2c24; color: var(--gold); border-color: #7b6647; }
+    .preset-row button:hover { background: #293c31; color: var(--cream); }
+    .score-preview-badge { display: inline-block; margin-left: .5rem; color: var(--gold); font-size: .88rem; font-weight: 650; }
+    .scoreboard-matrix { margin-top: 1rem; border-top: 1px solid var(--line); padding-top: .8rem; }
+    .scoreboard-matrix summary { cursor: pointer; color: var(--gold); font-weight: 700; margin-bottom: .65rem; }
+    .scoreboard-matrix .matrix-scroll { overflow-x: auto; }
+    .scoreboard-matrix table { font-size: .88rem; }
+    .scoreboard-matrix th, .scoreboard-matrix td { padding: .42rem .55rem; white-space: nowrap; }
+    .contender-badge { display: inline-block; padding: .1rem .45rem; border-radius: 2rem; font-size: .74rem; font-weight: 700; }
+    .contender-badge--in { background: #21382c; color: #d3efda; border: 1px solid #70967c; }
+    .contender-badge--out { background: #2b1d20; color: var(--berry); border: 1px solid #815458; }
+    .voter-status-list { display: flex; flex-wrap: wrap; gap: .45rem; list-style: none; padding: 0; margin: .65rem 0 1rem; }
+    .voter-status-list li { padding: .22rem .65rem; border-radius: 2rem; font-size: .85rem; border: 1px solid var(--line); }
+    .voter-status-list li.voter-done { background: #21382c; border-color: #70967c; color: #d3efda; }
+    .voter-status-list li.voter-pending { background: #2d231a; border-color: #987147; color: var(--gold); }
     form > div { margin: .8rem 0; }
     label { display: block; color: var(--cream); margin-bottom: .28rem; font-weight: 650; }
     input, select, textarea, button { font: inherit; max-width: 100%; }

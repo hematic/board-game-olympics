@@ -4,9 +4,130 @@
 {% if edition %}<p><a href="{% url 'edition' edition.year %}">Back to the {{ edition.year }} Olympics</a></p>{% endif %}
 <h1>{{ title }}</h1>
 {% if hint %}<p>{{ hint }}</p>{% endif %}
-<form method="post">
+{% if turnout_summary %}
+  <div class="{% if pending_voters %}warning-banner{% else %}ballot-status-banner{% endif %}">
+    <p>Ballots submitted: <strong>{{ turnout_summary }}</strong>.</p>
+    {% if pending_voters %}
+      <p>Waiting on: {{ pending_voters|join:", " }}.</p>
+    {% else %}
+      <p>All eligible voters have submitted ballots.</p>
+    {% endif %}
+  </div>
+{% endif %}
+{% if voter_status %}
+  <h2>Current voter status</h2>
+  <ul class="voter-status-list">
+    {% for name, submitted in voter_status %}
+      <li class="{% if submitted %}voter-done{% else %}voter-pending{% endif %}">{{ name }}: {% if submitted %}Submitted{% else %}Not yet voted{% endif %}</li>
+    {% endfor %}
+  </ul>
+{% endif %}
+{% if scoring_preview %}
+  <div class="notice-banner" id="scoring-schedule" data-awards="{{ scoring_preview.awards|join:',' }}" data-historical="{{ scoring_preview.historical|yesno:'1,0' }}">
+    <strong>{{ scoring_preview.mode }}</strong> &ndash;
+    {% for pts in scoring_preview.awards %}{% if not forloop.first %}, {% endif %}#{{ forloop.counter }}: {{ pts }} pts{% endfor %}.
+    Places beyond that award 0 points.
+  </div>
+{% endif %}
+{% if presets %}
+  <div>
+    <p class="eyebrow">Quick presets</p>
+    <div class="preset-row">
+      {% for label, mode, awards in presets %}
+        <button type="button" class="scoring-preset" data-mode="{{ mode }}" data-awards="{{ awards }}">{{ label }}</button>
+      {% endfor %}
+    </div>
+  </div>
+{% endif %}
+{% if filter_checkboxes %}
+  <div class="filter-bar">
+    <div>
+      <label for="checkbox-filter">Filter games</label>
+      <input id="checkbox-filter" type="search" placeholder="Search games...">
+    </div>
+  </div>
+{% endif %}
+<form method="post" id="page-form">
   {% csrf_token %}
   {{ form }}
+  {% if scoring_preview %}
+    <p id="results-live-error" class="scenario-error" hidden>Use consecutive places, skipping occupied places after ties (1, 1, 3).</p>
+  {% endif %}
   <button type="submit">{% if submit_label %}{{ submit_label }}{% elif form.fields %}Save{% else %}Confirm{% endif %}</button>
 </form>
+{% if presets %}
+<script>
+  (() => {
+    const modeInput = document.getElementById("id_mode");
+    const awardsInput = document.getElementById("id_awards");
+    for (const btn of document.querySelectorAll(".scoring-preset")) {
+      btn.addEventListener("click", () => {
+        if (modeInput) modeInput.value = btn.dataset.mode;
+        if (awardsInput) awardsInput.value = btn.dataset.awards;
+      });
+    }
+  })();
+</script>
+{% endif %}
+{% if filter_checkboxes %}
+<script>
+  (() => {
+    const filter = document.getElementById("checkbox-filter");
+    const items = [...document.querySelectorAll("#page-form input[type='checkbox']")].map(cb => ({
+      wrapper: cb.closest("div") || cb.parentElement,
+      text: (cb.closest("label") ? cb.closest("label").textContent : cb.parentElement.textContent).toLowerCase(),
+    }));
+    filter.addEventListener("input", () => {
+      const q = filter.value.trim().toLowerCase();
+      for (const item of items) {
+        item.wrapper.hidden = q !== "" && !item.text.includes(q);
+      }
+    });
+  })();
+</script>
+{% endif %}
+{% if scoring_preview %}
+<script>
+  (() => {
+    const schedule = document.getElementById("scoring-schedule");
+    const awards = schedule.dataset.awards.split(",").map(Number);
+    const historical = schedule.dataset.historical === "1";
+    const inputs = [...document.querySelectorAll("#page-form input[type='number']")];
+    const errorEl = document.getElementById("results-live-error");
+    const badges = inputs.map(input => {
+      const span = document.createElement("span");
+      span.className = "score-preview-badge";
+      input.insertAdjacentElement("afterend", span);
+      return span;
+    });
+
+    function updatePreview() {
+      const entered = [];
+      inputs.forEach((input, idx) => {
+        const val = input.value.trim();
+        const place = Number(val);
+        if (val !== "" && Number.isInteger(place) && place >= 1) {
+          entered.push(place);
+          const pts = awards[place - 1] ?? 0;
+          badges[idx].textContent = `→ ${pts} ${pts === 1 ? "pt" : "pts"}`;
+        } else {
+          badges[idx].textContent = "";
+        }
+      });
+      entered.sort((a, b) => a - b);
+      let valid = true;
+      for (let i = 0; i < entered.length; i++) {
+        if ((i === 0 || entered[i - 1] !== entered[i]) && (entered[i] < i + 1 || (!historical && entered[i] !== i + 1))) {
+          valid = false;
+          break;
+        }
+      }
+      errorEl.hidden = valid;
+    }
+
+    inputs.forEach(input => input.addEventListener("input", updatePreview));
+    updatePreview();
+  })();
+</script>
+{% endif %}
 {% endblock %}

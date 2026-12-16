@@ -1,0 +1,40 @@
+<article class="game-card" data-title="{{ entry.title|lower }}" data-game-title="{{ entry.title }}" data-min-players="{{ entry.game.min_players|default:'' }}" data-max-players="{{ entry.game.max_players|default:'' }}">
+  {% if entry.game.cover_url %}
+    {% include "olympics/game_cover.html" with game=entry.game %}
+  {% endif %}
+  {% if vote %}<span class="rank-pill" hidden></span>{% endif %}
+  {% if entry.play_status %}<span class="status-badge status-badge--{{ entry.play_status }}">{{ entry.get_play_status_display }}</span>{% endif %}
+  <h3><a href="{% url 'game' entry.game_id %}">{{ entry.title }}</a></h3>
+  {% if entry.awards %}
+    <p><strong>Competition scoring: {{ entry.get_mode_display }}</strong> &ndash; {% if entry.mode == 'winner' %}first place: {{ entry.awards.0 }} points{% else %}points by place: {{ entry.awards|join:", " }}{% endif %}.</p>
+  {% else %}
+    <p>Competition scoring not set yet.</p>
+  {% endif %}
+  {% if organizer %}
+    <nav class="game-actions" aria-label="Manage {{ entry.title }}">
+      <a href="{% url 'manage-game' edition.year entry.pk 'scoring' %}">Configure scoring</a>
+      <a href="{% url 'manage-game' edition.year entry.pk 'notes' %}">Status &amp; notes</a>
+      {% if edition.phase == 'play' and entry.selected %}
+        {% if entry.awards %}
+          <a href="{% url 'manage-game' edition.year entry.pk 'results' %}">{% if entry.scored %}Correct results{% else %}Enter results{% endif %}</a>
+        {% else %}
+          <span class="status-badge">Set scoring to enter results</span>
+        {% endif %}
+        {% if edition.historical %}<a href="{% url 'manage-game' edition.year entry.pk 'historical-votes' %}">Enter historical votes</a>{% endif %}
+      {% endif %}
+    </nav>
+  {% endif %}
+  {% if vote %}
+    <div class="vote-control">{{ vote.errors }}{{ vote.label_tag }}{{ vote }}</div>
+  {% endif %}
+  {% if entry.edition_notes %}
+    <div class="edition-notes"><strong>Edition notes:</strong> {{ entry.edition_notes|linebreaksbr }}</div>
+  {% endif %}
+  {% if entry.selected %}<p>Selected{% if entry.cutoff_tied %} by cutoff decision{% endif %}</p>{% elif revealed %}<p>{% if entry.cutoff_tied and edition.phase == 'cutoff' %}Tied at the cutoff{% else %}Not selected{% endif %}</p>{% endif %}
+  {% if revealed %}<p>Ballot points: {{ entry.total_votes }}. Votes by rank (first onward): {{ entry.vote_breakdown|join:", " }}.</p>{% endif %}
+  {% include "olympics/game_info.html" with game=entry.game compact=True %}
+  {% include "olympics/results.html" %}
+  {% if edition.historical %}
+    {% if entry.historical_votes %}{{ entry.historical_votes|linebreaks }}{% else %}<p>No voting record available.</p>{% endif %}
+  {% endif %}
+</article>

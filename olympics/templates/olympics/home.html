@@ -5,11 +5,16 @@
     <p class="eyebrow">A holiday game-night tradition</p>
     <h1>Board Game Olympics</h1>
     <p>Pick the lineup, play for points, and see who takes the crown.</p>
-    {% if organizer %}<p><a class="button" href="{% url 'create-edition' %}">Create an edition</a></p>{% endif %}
+    <p>
+      {% if open_ballot %}
+        <a class="button" href="{% url 'ballot' open_ballot.0.year %}">{% if open_ballot.1 %}Update your {{ open_ballot.0.year }} ballot{% else %}Cast your {{ open_ballot.0.year }} ballot{% endif %}</a>
+      {% endif %}
+      {% if organizer %}<a class="{% if open_ballot %}button-secondary{% else %}button{% endif %}" href="{% url 'create-edition' %}">Create an edition</a>{% endif %}
+    </p>
   </div>
   {% include "olympics/holiday_art.html" %}
 </div>
-<p>Signed in as {% if organizer %}an organizer{% else %}a member{% endif %}.</p>
+<p>Signed in as <strong>{{ member_name }}</strong> ({% if organizer %}organizer{% else %}member{% endif %}).</p>
 <h2>Editions</h2>
 <div class="edition-list">
   {% for edition in editions %}

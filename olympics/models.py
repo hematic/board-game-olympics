@@ -41,6 +41,11 @@ class Game(models.Model):
         return f"{self.title} ({self.year})" if self.year else self.title
 
 
+class ScoringMode(models.TextChoices):
+    WINNER = "winner", "Winner takes all"
+    PLACEMENT = "placement", "Placement"
+
+
 class Edition(models.Model):
     class Phase(models.TextChoices):
         DRAFT = "draft", "Draft"
@@ -55,6 +60,8 @@ class Edition(models.Model):
     historical = models.BooleanField(default=False)
     history_notes = models.TextField(blank=True)
     cutoff_reason = models.TextField(blank=True)
+    default_scoring_mode = models.CharField(max_length=10, choices=ScoringMode, blank=True, default="")
+    default_awards = models.JSONField(default=list, blank=True)
     voters = models.ManyToManyField(Member, through="Voter")
 
     class Meta:
@@ -89,9 +96,13 @@ class Competitor(models.Model):
 
 
 class Nomination(models.Model):
-    class Scoring(models.TextChoices):
-        WINNER = "winner", "Winner takes all"
-        PLACEMENT = "placement", "Placement"
+    Scoring = ScoringMode
+
+    class PlayStatus(models.TextChoices):
+        NONE = "", "Not started"
+        UP_NEXT = "up_next", "Up next"
+        IN_PROGRESS = "in_progress", "In progress"
+        COMPLETED = "completed", "Completed"
 
     edition = models.ForeignKey(Edition, on_delete=models.CASCADE)
     game = models.ForeignKey(Game, on_delete=models.PROTECT)
@@ -102,6 +113,8 @@ class Nomination(models.Model):
     mode = models.CharField(max_length=10, choices=Scoring, default=Scoring.WINNER)
     awards = models.JSONField(default=list, blank=True)
     scored = models.BooleanField(default=False)
+    play_status = models.CharField(max_length=15, choices=PlayStatus, default=PlayStatus.NONE, blank=True)
+    edition_notes = models.TextField(blank=True)
     historical_votes = models.TextField(blank=True)
 
     class Meta:

@@ -10,10 +10,29 @@ from django.urls import reverse
 from django.views.decorators.http import require_http_methods, require_safe
 
 from . import bgg, competition
-from .forms import AccountCreationForm, BallotForm, BGGSearchForm, EditionForm, GameForm, ResultsForm, ScoringForm, WikidataGameForm
+from .forms import (
+    AccountCreationForm,
+    AccountEditForm,
+    BallotForm,
+    BGGSearchForm,
+    DefaultScoringForm,
+    EditionForm,
+    GameForm,
+    NominationTrackingForm,
+    ResultsForm,
+    ScoringForm,
+    WikidataGameForm,
+)
 from .models import Competitor, Edition, Game, Member, Nomination, Result, Voter
 
 Phase = Edition.Phase
+
+SCORING_PRESETS = [
+    ("Winner takes all (10)", "winner", "10"),
+    ("Placement (10, 6, 3)", "placement", "10, 6, 3"),
+    ("Placement (10, 6, 3, 1)", "placement", "10, 6, 3, 1"),
+    ("Placement (5, 3, 1)", "placement", "5, 3, 1"),
+]
 
 
 def organizer(request):
@@ -40,11 +59,21 @@ def form_page(request, title, form, **context):
 
 @require_safe
 def home(request: HttpRequest) -> HttpResponse:
-    editions = Edition.objects.all()
+    editions = list(Edition.objects.all())
     if not request.member.is_organizer:
-        editions = editions.exclude(phase=Phase.DRAFT)
+        editions = [edition for edition in editions if edition.phase != Phase.DRAFT]
+    open_ballot = None
+    for edition in editions:
+        if edition.phase == Phase.OPEN:
+            voter = edition.voter_set.filter(member=request.member).first()
+            if voter is not None:
+                open_ballot = (edition, voter.ranking is not None)
+                break
     return render(request, "olympics/home.html", {
-        "organizer": request.member.is_organizer, "editions": editions,
+        "organizer": request.member.is_organizer,
+        "member_name": str(request.member),
+        "editions": editions,
+        "open_ballot": open_ballot,
     })
 
 
@@ -79,6 +108,28 @@ def create_account(request):
             existing.save(update_fields=["user", "display_name"])
         return redirect("accounts")
     return form_page(request, "Create account", form)
+
+
+@require_http_methods(["GET", "POST"])
+def edit_account(request, pk):
+    organizer(request)
+    member = get_object_or_404(Member.objects.select_related("user"), user_id=pk)
+    user = member.user
+    form = AccountEditForm(
+        request.POST if request.method == "POST" else None,
+        initial={"display_name": member.display_name or user.username, "is_active": user.is_active},
+    )
+    if user.is_superuser:
+        form.fields["is_active"].disabled = True
+        form.fields["is_active"].help_text = "Organizer accounts cannot be deactivated here."
+    if form.is_valid():
+        member.display_name = form.cleaned_data["display_name"].strip()
+        member.save(update_fields=["display_name"])
+        if not user.is_superuser:
+            user.is_active = form.cleaned_data["is_active"]
+            user.save(update_fields=["is_active"])
+        return redirect("accounts")
+    return form_page(request, f"Edit account: {user.username}", form)
 
 
 @require_http_methods(["GET", "POST"])
@@ -135,6 +186,11 @@ def render_edition(request, year):
             voter.save(update_fields=["ranking"])
             return redirect(f"{request.path}#ballot")
     standings = competition.standings(edition)
+    scored_games, scoreboard_rows = (
+        competition.standings_breakdown(edition)
+        if edition.phase in {Phase.PLAY, Phase.ARCHIVED}
+        else ([], [])
+    )
     lineup = [game for game in games if game.selected]
     games_scored = sum(game.scored for game in lineup)
     remaining = [
@@ -143,14 +199,21 @@ def render_edition(request, year):
     configured = [game for game in remaining if game.awards]
     unconfigured = [game.title for game in remaining if not game.awards]
     points_left = sum(max(game.awards[:len(standings)], default=0) for game in configured)
+    game_rows = [
+        (game, ballot_form[ballot_form.field_name(game.pk)] if ballot_form is not None else None)
+        for game in games
+    ]
+    selected_rows = [row for row in game_rows if row[0].selected]
+    unselected_rows = [row for row in game_rows if not row[0].selected]
+    leader_points = standings[0][2] if standings else 0
     return render(request, "olympics/edition.html", {
         "edition": edition,
         "organizer": is_organizer,
-        "game_rows": [
-            (game, ballot_form[ballot_form.field_name(game.pk)] if ballot_form is not None else None)
-            for game in games
-        ],
+        "game_rows": game_rows,
+        "selected_rows": selected_rows,
+        "unselected_rows": unselected_rows,
         "ballot_form": ballot_form,
+        "not_on_roster": edition.phase == Phase.OPEN and voter is None,
         "has_saved_ballot": voter is not None and voter.ranking is not None,
         "no_ballots": revealed and (not games or not games[0].total_votes),
         "revealed": revealed,
@@ -158,11 +221,14 @@ def render_edition(request, year):
         "turnout": competition.turnout(edition) if is_organizer and edition.phase == Phase.OPEN else None,
         "eligible": edition.voter_set.count() if is_organizer else None,
         "standings": standings,
+        "scored_games": scored_games,
+        "scoreboard_rows": scoreboard_rows,
         "lineup_size": len(lineup),
         "games_scored": games_scored,
         "scenario_games": configured,
         "scenario_unconfigured": unconfigured,
         "scenario_points_left": points_left,
+        "scenario_leader_points": leader_points,
         "scenario_places": range(1, len(standings) + 1),
         "scenario_rows": [
             (rank, name, total, total + points_left) for rank, name, total in standings
@@ -177,6 +243,8 @@ def manage_edition(request, year, action):
     edition = get_edition(request, year)
     data = request.POST if request.method == "POST" else None
     nominees = edition.nomination_set.all()
+    extra = {}
+    hint = ""
     if action == "delete":
         form = build_form({
             "confirmation": forms.CharField(label=f"Type {year} to confirm", max_length=len(str(year))),
@@ -204,6 +272,23 @@ def manage_edition(request, year, action):
             edition.slots = form.cleaned_data["slots"]
             edition.history_notes = form.cleaned_data["history_notes"]
             edition.save(update_fields=["slots", "history_notes"])
+    elif edition.phase != Phase.ARCHIVED and action == "default-scoring":
+        hint = "Sets the default scoring rule for newly nominated games in this edition."
+        extra["presets"] = SCORING_PRESETS
+        form = DefaultScoringForm(data, initial={
+            "mode": edition.default_scoring_mode or Nomination.Scoring.PLACEMENT,
+            "awards": ", ".join(map(str, edition.default_awards)),
+            "apply_to_unconfigured": True,
+        })
+        if form.is_valid():
+            edition.default_scoring_mode = form.cleaned_data["mode"]
+            edition.default_awards = form.cleaned_data["awards"]
+            edition.save(update_fields=["default_scoring_mode", "default_awards"])
+            if form.cleaned_data["apply_to_unconfigured"]:
+                nominees.filter(awards=[]).update(
+                    mode=edition.default_scoring_mode,
+                    awards=edition.default_awards,
+                )
     elif edition.phase == Phase.DRAFT and action == "voters" and not edition.historical:
         form = build_form({
             "members": forms.ModelMultipleChoiceField(
@@ -214,6 +299,26 @@ def manage_edition(request, year, action):
         }, data, {"members": list(edition.voters.values_list("pk", flat=True))})
         if form.is_valid():
             edition.voter_set.all().delete()
+            Voter.objects.bulk_create([
+                Voter(edition=edition, member=member, name=str(member))
+                for member in form.cleaned_data["members"]
+            ])
+    elif edition.phase == Phase.OPEN and action == "voters" and not edition.historical:
+        existing_voters = list(edition.voter_set.order_by("name", "pk"))
+        existing_ids = [voter.member_id for voter in existing_voters]
+        extra["voter_status"] = [(voter.name, voter.ranking is not None) for voter in existing_voters]
+        available = Member.objects.filter(user__is_active=True).exclude(pk__in=existing_ids).order_by("display_name", "pk")
+        hint = "Existing voters and ballots are preserved. Add any late voters below."
+        form = build_form({
+            "members": forms.ModelMultipleChoiceField(
+                available,
+                widget=forms.CheckboxSelectMultiple, required=False,
+                label="Add late voters",
+                help_text="Only active accounts not already on the roster are listed." if available.exists()
+                          else "All active accounts are already on the voter roster.",
+            ),
+        }, data)
+        if form.is_valid():
             Voter.objects.bulk_create([
                 Voter(edition=edition, member=member, name=str(member))
                 for member in form.cleaned_data["members"]
@@ -229,7 +334,29 @@ def manage_edition(request, year, action):
             else:
                 edition.competitor_set.all().delete()
                 Competitor.objects.bulk_create([Competitor(edition=edition, name=name) for name in names])
+    elif edition.phase in {Phase.OPEN, Phase.PLAY} and action == "competitors":
+        existing_names = list(edition.competitor_set.values_list("name", flat=True))
+        hint = f"Existing competitors ({', '.join(existing_names)}) are kept. Enter additional names to add."
+        form = build_form({
+            "names": forms.CharField(
+                label="Add competitors", widget=forms.Textarea, max_length=10000,
+                help_text="One new name per line.",
+            ),
+        }, data)
+        if form.is_valid():
+            names = [name.strip() for name in form.cleaned_data["names"].splitlines() if name.strip()]
+            existing_set = set(existing_names)
+            if (
+                not names
+                or len(names) != len(set(names))
+                or any(name in existing_set for name in names)
+                or any(len(name) > 255 for name in names)
+            ):
+                form.add_error("names", "Enter distinct new names not already listed, each at most 255 characters.")
+            else:
+                Competitor.objects.bulk_create([Competitor(edition=edition, name=name) for name in names])
     elif edition.phase == Phase.DRAFT and action == "nominees":
+        extra["filter_checkboxes"] = True
         form = build_form({
             "games": forms.ModelMultipleChoiceField(Game.objects.all(), widget=forms.CheckboxSelectMultiple,
                                                     required=False),
@@ -237,9 +364,15 @@ def manage_edition(request, year, action):
         if form.is_valid():
             games = list(form.cleaned_data["games"])
             nominees.exclude(game__in=games).delete()
+            default_scoring = (
+                {"mode": edition.default_scoring_mode, "awards": list(edition.default_awards)}
+                if edition.default_scoring_mode and edition.default_awards
+                else {}
+            )
             for game in games:
                 edition.nomination_set.get_or_create(
-                    game=game, defaults={"title": str(game), "selected": edition.historical},
+                    game=game,
+                    defaults={"title": str(game), "selected": edition.historical, **default_scoring},
                 )
     elif edition.phase == Phase.DRAFT and action == "start":
         label = "Lock the historical lineup" if edition.historical else "Open voting"
@@ -254,6 +387,10 @@ def manage_edition(request, year, action):
                 edition.save(update_fields=["phase"])
         action = label
     elif edition.phase == Phase.OPEN and action == "close":
+        pending = list(edition.voter_set.filter(ranking__isnull=True).order_by("name", "pk").values_list("name", flat=True))
+        extra["pending_voters"] = pending
+        extra["turnout_summary"] = f"{competition.turnout(edition)} / {edition.voter_set.count()}"
+        hint = "Closing is final. All signed-in members will be able to see the named ballots."
         form = build_form({}, data)
         if form.is_valid():
             competition.close_voting(edition)
@@ -287,9 +424,8 @@ def manage_edition(request, year, action):
         raise Http404("That action is not available in this phase.")
     if form.is_bound and not form.errors:
         return redirect("edition", year=year)
-    hint = "Closing is final. All signed-in members will be able to see the named ballots." if action == "close" else ""
     return form_page(request, f"{year}: {action.replace('-', ' ').capitalize()}", form,
-                     edition=edition, hint=hint)
+                     edition=edition, hint=hint, **extra)
 
 
 @require_safe
@@ -303,7 +439,7 @@ def ballot(request, year):
 def manage_game(request, year, pk, action):
     organizer(request)
     edition = get_edition(request, year)
-    if action == "scoring":
+    if action in {"scoring", "notes"}:
         game = get_object_or_404(edition.nomination_set, pk=pk)
     else:
         if edition.phase != Phase.PLAY:
@@ -311,12 +447,14 @@ def manage_game(request, year, pk, action):
         game = get_object_or_404(edition.nomination_set, pk=pk, selected=True)
     data = request.POST if request.method == "POST" else None
     hint = ""
+    extra = {}
     if action == "scoring":
         hint = "These rules apply only to this edition."
         if game.scored:
             hint += " Saving recalculates points and standings without changing recorded placements."
         elif edition.phase == Phase.OPEN:
             hint += " Voters will see the new rules; existing ballots are kept and can be revised until voting closes."
+        extra["presets"] = SCORING_PRESETS
         form = ScoringForm(data, initial={"mode": game.mode, "awards": ", ".join(map(str, game.awards))})
         if form.is_valid():
             game.mode = form.cleaned_data["mode"]
@@ -327,8 +465,18 @@ def manage_game(request, year, pk, action):
                 for record in records:
                     record.points = game.points_for_place(record.place)
                 Result.objects.bulk_update(records, ["points"])
+    elif action == "notes":
+        hint = "Track game-night status or record notes specific to this year's edition."
+        form = NominationTrackingForm(data, instance=game)
+        if form.is_valid():
+            form.save()
     elif action == "results" and game.awards:
         hint = "Leave a competitor blank if they did not play or their placement is unknown."
+        extra["scoring_preview"] = {
+            "mode": game.get_mode_display(),
+            "awards": game.awards,
+            "historical": edition.historical,
+        }
         initial = {str(record.competitor_id): record.place for record in game.result_set.all()}
         form = ResultsForm(list(edition.competitor_set.all()), data, initial=initial,
                            historical=edition.historical)
@@ -340,7 +488,8 @@ def manage_game(request, year, pk, action):
                 for person, place in form.cleaned_data.items() if place is not None
             ])
             game.scored = True
-            game.save(update_fields=["scored"])
+            game.play_status = Nomination.PlayStatus.COMPLETED
+            game.save(update_fields=["scored", "play_status"])
     elif action == "historical-votes" and edition.historical:
         hint = "Enter any known named votes in their original format. Note gaps explicitly."
         form = build_form({
@@ -353,7 +502,7 @@ def manage_game(request, year, pk, action):
         raise Http404
     if form.is_bound and not form.errors:
         return redirect("edition", year=year)
-    return form_page(request, f"{game.title}: {action.replace('-', ' ')}", form, edition=edition, hint=hint)
+    return form_page(request, f"{game.title}: {action.replace('-', ' ')}", form, edition=edition, hint=hint, **extra)
 
 
 @require_safe

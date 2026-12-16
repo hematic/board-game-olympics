@@ -10,6 +10,7 @@ urlpatterns = [
     path("logout/", auth.LogoutView.as_view(), name="logout"),
     path("accounts/", views.accounts, name="accounts"),
     path("accounts/new/", views.create_account, name="create-account"),
+    path("accounts/<int:pk>/edit/", views.edit_account, name="edit-account"),
     path("accounts/<int:pk>/password/", views.reset_account_password, name="reset-account-password"),
     path("password/", auth.PasswordChangeView.as_view(
         template_name="olympics/form.html",

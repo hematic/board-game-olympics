@@ -59,5 +59,43 @@ def standings(edition: Edition):
     return rows
 
 
+def standings_breakdown(edition: Edition):
+    ordered = list(
+        edition.competitor_set.annotate(total=Sum("result__points", default=0))
+        .prefetch_related("result_set")
+        .order_by("-total", "name", "pk")
+    )
+    scored_games = list(
+        edition.nomination_set.filter(selected=True, scored=True).order_by("title", "pk")
+    )
+    scored_ids = {game.pk for game in scored_games}
+    rows = []
+    rank = 1
+    for total, group in groupby(ordered, key=lambda person: person.total):
+        people = list(group)
+        for person in people:
+            by_game = {}
+            wins = 0
+            podiums = 0
+            for res in person.result_set.all():
+                if res.nomination_id in scored_ids:
+                    by_game[res.nomination_id] = (res.place, res.points)
+                    if res.place == 1:
+                        wins += 1
+                    if res.place <= 3:
+                        podiums += 1
+            rows.append({
+                "rank": rank,
+                "name": person.name,
+                "total": total,
+                "wins": wins,
+                "podiums": podiums,
+                "games_played": len(by_game),
+                "game_results": [by_game.get(game.pk) for game in scored_games],
+            })
+        rank += len(people)
+    return scored_games, rows
+
+
 def turnout(edition: Edition) -> int:
     return Voter.objects.filter(edition=edition, ranking__isnull=False).count()

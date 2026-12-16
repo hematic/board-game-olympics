@@ -17,6 +17,15 @@ class AccountCreationForm(UserCreationForm):
     )
 
 
+class AccountEditForm(forms.Form):
+    display_name = forms.CharField(max_length=255, label="Display name")
+    is_active = forms.BooleanField(
+        required=False,
+        label="Account active",
+        help_text="Deactivated accounts cannot sign in or be added to new voter rosters.",
+    )
+
+
 class EditionForm(forms.ModelForm):
     slots = forms.IntegerField(
         initial=8,
@@ -146,6 +155,27 @@ class ScoringForm(forms.Form):
         if data.get("mode") == Nomination.Scoring.WINNER and len(data.get("awards", [])) > 1:
             self.add_error("awards", "Enter only one award for winner-take-all.")
         return data
+
+
+class DefaultScoringForm(ScoringForm):
+    apply_to_unconfigured = forms.BooleanField(
+        required=False,
+        initial=True,
+        label="Apply to all nominees that do not have scoring configured yet",
+    )
+
+
+class NominationTrackingForm(forms.ModelForm):
+    class Meta:
+        model = Nomination
+        fields = ["play_status", "edition_notes"]
+        labels = {
+            "play_status": "Game-night status",
+            "edition_notes": "Edition notes",
+        }
+        help_texts = {
+            "edition_notes": "Year-specific house rules, memorable moments, or scheduling notes.",
+        }
 
 
 class ResultsForm(forms.Form):

@@ -520,3 +520,138 @@ class EditionWorkflowTests(TestCase):
         self.assertContains(self.request("create-game", {
             "title": "Insecure cover", "cover_url": "http://publisher.example/cover.png",
         }), "Enter an HTTPS image URL")
+
+    @patch("olympics.bgg.fetch")
+    def test_bgg_details_unescapes_description_and_imports_https_cover_only(self, fetch):
+        fetch.side_effect = [
+            ElementTree.fromstring(
+                '<items><item id="99" type="boardgame"><name type="primary" value="Quoted"/>'
+                '<description>Line 1&amp;mdash;with &amp;quot;quotes&amp;quot;&amp;#10;Line 2</description>'
+                '<image>https://cf.geekdo-images.com/box.jpg</image></item></items>'
+            ),
+            ElementTree.fromstring(
+                '<items><item id="100" type="boardgame"><name type="primary" value="Plain"/>'
+                '<description>OK</description>'
+                '<image>http://insecure.example/box.jpg</image></item></items>'
+            ),
+        ]
+        first = bgg.details(99)
+        self.assertEqual(first["description"], 'Line 1—with "quotes"\nLine 2')
+        self.assertEqual(first["cover_url"], "https://cf.geekdo-images.com/box.jpg")
+        second = bgg.details(100)
+        self.assertEqual(second["cover_url"], "")
+
+    def test_edit_account_updates_display_name_and_active_status(self):
+        self.request("home", member="family-user")
+        family = Member.objects.get(user__username="family-user")
+        self.assertEqual(self.request("edit-account", {
+            "display_name": "Aunt Pat", "is_active": False,
+        }, pk=family.user_id).status_code, 302)
+        family.refresh_from_db()
+        family.user.refresh_from_db()
+        self.assertEqual(family.display_name, "Aunt Pat")
+        self.assertFalse(family.user.is_active)
+        self.assertContains(self.request("accounts"), "Inactive")
+
+    def test_open_phase_voter_status_late_additions_close_warning_and_home_cta(self):
+        edition, (first, second) = self.draft(1, 2)
+        self.request("home", member="Late-voter")
+        late = Member.objects.get(user__username="Late-voter")
+        self.assertEqual(self.manage("start", {}).status_code, 302)
+
+        # Non-roster member sees clear explanation during OPEN voting
+        non_roster_page = self.request("edition", year=2026, member="Late-voter")
+        self.assertContains(non_roster_page, "You are not on the voter roster")
+
+        # Home page shows direct ballot CTA and signed-in name
+        home_before = self.request("home", member="Alice-voter")
+        self.assertContains(home_before, "Cast your 2026 ballot")
+        self.assertContains(home_before, "Alice-voter")
+
+        # Alice votes; Bob has not
+        self.assertEqual(self.request("edition", {f"game_{first.pk}": 1},
+                                      year=2026, member="Alice-voter").status_code, 302)
+        home_after = self.request("home", member="Alice-voter")
+        self.assertContains(home_after, "Update your 2026 ballot")
+
+        # Organizer checks voter status & adds Late-voter without losing Alice's ballot
+        voters_page = self.manage("voters", None)
+        self.assertContains(voters_page, "Alice-voter: Submitted")
+        self.assertContains(voters_page, "Bob-voter: Not yet voted")
+        self.assertEqual(self.manage("voters", {"members": [late.pk]}).status_code, 302)
+        self.assertEqual(edition.voter_set.count(), 3)
+        self.assertEqual(edition.voter_set.get(member__user__username="Alice-voter").ranking, [first.pk])
+
+        # Close confirmation warns about pending voters
+        close_page = self.manage("close", None)
+        self.assertContains(close_page, "1 / 3")
+        self.assertContains(close_page, "Bob-voter")
+        self.assertContains(close_page, "Late-voter")
+
+    def test_additive_competitors_during_open_and_play(self):
+        edition, (first,) = self.draft(1, 1)
+        self.assertEqual(self.manage("start", {}).status_code, 302)
+        # Reject duplicate of existing competitor
+        dup = self.manage("competitors", {"names": "Pat"})
+        self.assertContains(dup, "distinct new names")
+        # Add new competitor during OPEN
+        self.assertEqual(self.manage("competitors", {"names": "Taylor"}).status_code, 302)
+        self.assertTrue(edition.competitor_set.filter(name="Taylor").exists())
+        # Move to PLAY and add another competitor without affecting existing results
+        self.assertEqual(self.manage("close", {}).status_code, 302)
+        self.assertEqual(self.manage("competitors", {"names": "Jordan"}).status_code, 302)
+        self.assertEqual(edition.competitor_set.count(), 5)
+
+    def test_default_scoring_applies_to_unconfigured_and_new_nominees(self):
+        edition, (first, second) = self.draft(2, 2)
+        # Configure first manually; leave second unconfigured
+        self.assertEqual(self.request("manage-game", {"mode": "winner", "awards": "20"},
+                                      year=2026, pk=first.pk, action="scoring").status_code, 302)
+        # Set edition default scoring with apply_to_unconfigured=True
+        self.assertEqual(self.manage("default-scoring", {
+            "mode": "placement", "awards": "10, 6, 3", "apply_to_unconfigured": True,
+        }).status_code, 302)
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertEqual((first.mode, first.awards), ("winner", [20]))
+        self.assertEqual((second.mode, second.awards), ("placement", [10, 6, 3]))
+        # Newly nominated game automatically inherits edition default scoring
+        third_game = Game.objects.create(title="Third Game")
+        self.assertEqual(self.manage("nominees", {
+            "games": [first.game_id, second.game_id, third_game.pk],
+        }).status_code, 302)
+        third_nom = edition.nomination_set.get(game=third_game)
+        self.assertEqual((third_nom.mode, third_nom.awards), ("placement", [10, 6, 3]))
+
+    def test_play_status_edition_notes_scoreboard_matrix_and_elimination(self):
+        edition, (first, second, third) = self.draft(2, 3)
+        edition.phase = Edition.Phase.PLAY
+        edition.save(update_fields=["phase"])
+        first.selected, first.mode, first.awards = True, "placement", [10, 6, 3]
+        first.save()
+        second.selected, second.mode, second.awards = True, "winner", [5]
+        second.save()
+
+        # Update status and edition notes
+        self.assertEqual(self.request("manage-game", {
+            "play_status": "up_next", "edition_notes": "Using 2026 house rules.",
+        }, year=2026, pk=first.pk, action="notes").status_code, 302)
+        page = self.request("edition", year=2026)
+        self.assertContains(page, "Up next")
+        self.assertContains(page, "Using 2026 house rules.")
+        self.assertContains(page, "Did not make the cut (1)")
+
+        # Recording results auto-marks game completed and populates matrix + elimination status
+        players = list(edition.competitor_set.all())
+        self.assertEqual(self.request("manage-game", {
+            str(players[0].pk): 1, str(players[1].pk): 2, str(players[2].pk): 3,
+        }, year=2026, pk=first.pk, action="results").status_code, 302)
+        first.refresh_from_db()
+        self.assertEqual(first.play_status, "completed")
+        after = self.request("edition", year=2026, member="Alice-voter")
+        self.assertContains(after, "Points by game")
+        # What-if starts collapsed (no `open` attribute) and shows Sam (3 + 5 = 8 < 10) as Eliminated
+        self.assertContains(after, '<details id="what-if">')
+        self.assertContains(after, "Eliminated")
+        self.assertContains(after, "In contention")
+

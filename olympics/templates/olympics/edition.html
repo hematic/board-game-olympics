@@ -34,15 +34,22 @@
   <nav aria-label="Edition management">
   {% if edition.phase == 'draft' %}
     <a href="{% url 'manage-edition' edition.year 'setup' %}">Edition settings</a>
+    <a href="{% url 'manage-edition' edition.year 'default-scoring' %}">Default scoring</a>
     {% if not edition.historical %}<a href="{% url 'manage-edition' edition.year 'voters' %}">Eligible voters</a>{% endif %}
     <a href="{% url 'manage-edition' edition.year 'competitors' %}">Competitors</a>
     <a href="{% url 'manage-edition' edition.year 'nominees' %}">{% if edition.historical %}Historical lineup{% else %}Nominate games{% endif %}</a>
     <a href="{% url 'manage-edition' edition.year 'start' %}">{% if edition.historical %}Lock the historical lineup{% else %}Open voting{% endif %}</a>
   {% elif edition.phase == 'open' %}
+    {% if not edition.historical %}<a href="{% url 'manage-edition' edition.year 'voters' %}">Voter status &amp; add voters</a>{% endif %}
+    <a href="{% url 'manage-edition' edition.year 'competitors' %}">Add competitors</a>
+    <a href="{% url 'manage-edition' edition.year 'default-scoring' %}">Default scoring</a>
     <a href="{% url 'manage-edition' edition.year 'close' %}">Close voting and reveal ballots</a>
   {% elif edition.phase == 'cutoff' %}
+    <a href="{% url 'manage-edition' edition.year 'default-scoring' %}">Default scoring</a>
     <a href="{% url 'manage-edition' edition.year 'cutoff' %}">Resolve the cutoff tie</a>
   {% elif edition.phase == 'play' %}
+    <a href="{% url 'manage-edition' edition.year 'competitors' %}">Add competitors</a>
+    <a href="{% url 'manage-edition' edition.year 'default-scoring' %}">Default scoring</a>
     <a href="{% url 'manage-edition' edition.year 'archive' %}">Finalize and archive</a>
   {% endif %}
     <a href="{% url 'manage-edition' edition.year 'delete' %}">Delete this year</a>
@@ -50,58 +57,82 @@
   {% if edition.phase == 'open' %}<p>Ballots submitted: {{ turnout }} / {{ eligible }}</p>{% endif %}
 </section>
 {% endif %}
+{% if not_on_roster %}
+  <div class="notice-banner" role="status">
+    You are not on the voter roster for the {{ edition.year }} Olympics. Ask the organizer if you should be added.
+  </div>
+{% endif %}
 {% if edition.phase == 'cutoff' %}<p>The final lineup is pending an organizer decision at the cutoff.</p>{% endif %}
 {% if edition.cutoff_reason %}<p><strong>Cutoff decision:</strong> {{ edition.cutoff_reason }}</p>{% endif %}
 <h2 class="section-heading" id="game-results">{% if edition.phase == 'open' or edition.phase == 'draft' %}Nominees{% elif edition.phase == 'cutoff' %}Nominees and voting results{% else %}Lineup and results{% endif %}</h2>
+{% if game_rows %}
+<div class="filter-bar" id="nominee-filters">
+  <div>
+    <label for="nominee-search">Filter games</label>
+    <input id="nominee-search" type="search" placeholder="Search by title...">
+  </div>
+  <div>
+    <label for="nominee-players">Player count</label>
+    <input id="nominee-players" type="number" min="1" max="99" placeholder="Any" style="width: 6.5rem;">
+  </div>
+</div>
+{% endif %}
 {% if ballot_form %}
-<form method="post" id="ballot" action="{% url 'edition' edition.year %}#ballot">
+<form method="post" id="ballot" action="{% url 'edition' edition.year %}#ballot" data-required="{{ ballot_form.size }}" data-highest="{{ ballot_form.highest }}" data-lowest="{{ ballot_form.lowest }}">
   {% csrf_token %}
   <div class="ballot-brief">
     <p><strong>Give {{ ballot_form.highest }} point{{ ballot_form.highest|pluralize }} to your favorite{% if ballot_form.size > 1 %} and {{ ballot_form.lowest }} point{{ ballot_form.lowest|pluralize }} to your last pick{% endif %}.</strong> Rank exactly {{ ballot_form.size }} game{{ ballot_form.size|pluralize }}, using each available point value once.</p>
     <p>You can change your ballot until voting closes. Only you can see your choices now; afterward all signed-in members can see your name and rankings.</p>
     <p>Competition scoring is listed on each game card. If the organizer changes it, you can update your ballot while voting is open.</p>
     {% if has_saved_ballot %}
-      <p role="status">{% if ballot_form.errors %}Your previously saved ballot is unchanged.{% else %}Your ballot is saved.{% endif %}</p>
+      <p class="ballot-status-banner" role="status">{% if ballot_form.errors %}Your previously saved ballot is unchanged.{% else %}Your ballot is saved.{% endif %}</p>
     {% endif %}
     {{ ballot_form.non_field_errors }}
   </div>
+  <div class="ballot-sticky" id="ballot-sticky" hidden>
+    <div class="ballot-sticky-bar">
+      <div class="ballot-sticky-meta">
+        <span>Ranked <strong id="ballot-count">0</strong> of {{ ballot_form.size }}</span>
+        <span id="ballot-remaining"></span>
+      </div>
+      <div class="ballot-sticky-actions">
+        <button type="button" class="button-secondary" id="ballot-clear">Clear</button>
+        <button type="submit">Save ballot</button>
+      </div>
+    </div>
+    <details id="ballot-picks-details">
+      <summary>Your current picks</summary>
+      <ol id="ballot-picks-list"></ol>
+    </details>
+  </div>
 {% endif %}
-<div class="game-grid">
-{% for entry, vote in game_rows %}
-<article>
-  {% if entry.game.cover_url %}
-    {% include "olympics/game_cover.html" with game=entry.game %}
+{% if edition.phase == 'play' or edition.phase == 'archived' %}
+  <div class="game-grid">
+  {% for entry, vote in selected_rows %}
+    {% include "olympics/nominee_card.html" %}
+  {% empty %}
+    <p>No selected games yet.</p>
+  {% endfor %}
+  </div>
+  {% if unselected_rows %}
+    <details class="eliminated-section">
+      <summary>Did not make the cut ({{ unselected_rows|length }})</summary>
+      <div class="game-grid">
+        {% for entry, vote in unselected_rows %}
+          {% include "olympics/nominee_card.html" %}
+        {% endfor %}
+      </div>
+    </details>
   {% endif %}
-  <h3><a href="{% url 'game' entry.game_id %}">{{ entry.title }}</a></h3>
-  {% if entry.awards %}
-    <p><strong>Competition scoring: {{ entry.get_mode_display }}</strong> &ndash; {% if entry.mode == 'winner' %}first place: {{ entry.awards.0 }} points{% else %}points by place: {{ entry.awards|join:", " }}{% endif %}.</p>
-  {% else %}
-    <p>Competition scoring not set yet.</p>
-  {% endif %}
-  {% if organizer %}
-    <nav class="game-actions" aria-label="Manage {{ entry.title }}">
-      <a href="{% url 'manage-game' edition.year entry.pk 'scoring' %}">Configure scoring</a>
-      {% if edition.phase == 'play' and entry.selected %}
-        {% if entry.awards %}<a href="{% url 'manage-game' edition.year entry.pk 'results' %}">{% if entry.scored %}Correct results{% else %}Enter results{% endif %}</a>{% endif %}
-        {% if edition.historical %}<a href="{% url 'manage-game' edition.year entry.pk 'historical-votes' %}">Enter historical votes</a>{% endif %}
-      {% endif %}
-    </nav>
-  {% endif %}
-  {% if vote %}
-    <div class="vote-control">{{ vote.errors }}{{ vote.label_tag }}{{ vote }}</div>
-  {% endif %}
-  {% if entry.selected %}<p>Selected{% if entry.cutoff_tied %} by cutoff decision{% endif %}</p>{% elif revealed %}<p>{% if entry.cutoff_tied and edition.phase == 'cutoff' %}Tied at the cutoff{% else %}Not selected{% endif %}</p>{% endif %}
-  {% if revealed %}<p>Ballot points: {{ entry.total_votes }}. Votes by rank (first onward): {{ entry.vote_breakdown|join:", " }}.</p>{% endif %}
-  {% include "olympics/game_info.html" with game=entry.game %}
-  {% include "olympics/results.html" %}
-  {% if edition.historical %}
-    {% if entry.historical_votes %}{{ entry.historical_votes|linebreaks }}{% else %}<p>No voting record available.</p>{% endif %}
-  {% endif %}
-</article>
-{% empty %}
-<p>No games yet.</p>
-{% endfor %}
-</div>
+{% else %}
+  <div class="game-grid">
+  {% for entry, vote in game_rows %}
+    {% include "olympics/nominee_card.html" %}
+  {% empty %}
+    <p>No games yet.</p>
+  {% endfor %}
+  </div>
+{% endif %}
 {% if ballot_form %}
   <div class="ballot-actions">
     <button type="submit">Save ballot</button>
@@ -111,20 +142,146 @@
 <script>
   (() => {
     const ballot = document.getElementById("ballot");
+    const sticky = document.getElementById("ballot-sticky");
+    const countEl = document.getElementById("ballot-count");
+    const remainingEl = document.getElementById("ballot-remaining");
+    const picksList = document.getElementById("ballot-picks-list");
+    const clearBtn = document.getElementById("ballot-clear");
+    const highest = Number(ballot.dataset.highest);
+    const lowest = Number(ballot.dataset.lowest);
+    const required = Number(ballot.dataset.required);
     const selectors = [...ballot.querySelectorAll(".vote-control select")];
+    const previousValues = new Map(selectors.map(select => [select, select.value]));
+    const initialSnapshot = selectors.map(select => select.value).join(",");
+    let submitting = false;
 
-    function syncPointChoices() {
-      const assigned = new Set(selectors.map(select => select.value));
+    for (const select of selectors) {
+      for (const option of select.options) {
+        option.dataset.baseLabel = option.textContent;
+      }
+    }
+
+    function isDirty() {
+      return !submitting && selectors.map(select => select.value).join(",") !== initialSnapshot;
+    }
+
+    function syncPointChoices(changedSelect = null) {
+      if (changedSelect && changedSelect.value !== "") {
+        const prev = previousValues.get(changedSelect) || "";
+        for (const other of selectors) {
+          if (other !== changedSelect && other.value === changedSelect.value) {
+            other.value = prev;
+            previousValues.set(other, other.value);
+          }
+        }
+      }
+      for (const select of selectors) {
+        previousValues.set(select, select.value);
+      }
+
+      const assignedMap = new Map();
+      const picks = [];
+      for (const select of selectors) {
+        const card = select.closest(".game-card");
+        const title = card ? card.dataset.gameTitle : "";
+        const pill = card ? card.querySelector(".rank-pill") : null;
+        if (select.value !== "") {
+          assignedMap.set(select.value, title);
+          picks.push({ points: Number(select.value), title });
+          if (card) card.classList.add("game-card--ranked");
+          if (pill) {
+            pill.textContent = `${select.value} ${select.value === "1" ? "pt" : "pts"}`;
+            pill.hidden = false;
+          }
+        } else {
+          if (card) card.classList.remove("game-card--ranked");
+          if (pill) pill.hidden = true;
+        }
+      }
+
       for (const select of selectors) {
         for (const option of select.options) {
-          option.disabled = option.value !== "" && !option.selected && assigned.has(option.value);
+          if (option.value === "") continue;
+          const owner = assignedMap.get(option.value);
+          option.textContent = owner && !option.selected
+            ? `${option.dataset.baseLabel} (swap with ${owner})`
+            : option.dataset.baseLabel;
+        }
+      }
+
+      countEl.textContent = String(picks.length);
+      const missing = [];
+      for (let pts = highest; pts >= lowest; pts--) {
+        if (!assignedMap.has(String(pts))) missing.push(pts);
+      }
+      remainingEl.textContent = missing.length
+        ? `Remaining: ${missing.join(", ")} pts`
+        : "Ready to save!";
+
+      picks.sort((a, b) => b.points - a.points);
+      picksList.replaceChildren();
+      if (picks.length === 0) {
+        const li = document.createElement("li");
+        li.textContent = "No games ranked yet.";
+        picksList.append(li);
+      } else {
+        for (const pick of picks) {
+          const li = document.createElement("li");
+          li.textContent = `${pick.title} (${pick.points} ${pick.points === 1 ? "pt" : "pts"})`;
+          picksList.append(li);
         }
       }
     }
 
-    ballot.addEventListener("change", syncPointChoices);
-    window.addEventListener("pageshow", syncPointChoices);
+    ballot.addEventListener("change", event => {
+      if (event.target.matches(".vote-control select")) {
+        syncPointChoices(event.target);
+      }
+    });
+    ballot.addEventListener("submit", () => { submitting = true; });
+    clearBtn.addEventListener("click", () => {
+      for (const select of selectors) {
+        select.value = "";
+        previousValues.set(select, "");
+      }
+      syncPointChoices();
+    });
+    window.addEventListener("beforeunload", event => {
+      if (isDirty()) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    });
+    window.addEventListener("pageshow", () => syncPointChoices());
+    sticky.hidden = false;
     syncPointChoices();
+  })();
+</script>
+{% endif %}
+{% if game_rows %}
+<script>
+  (() => {
+    const searchInput = document.getElementById("nominee-search");
+    const playersInput = document.getElementById("nominee-players");
+    const cards = [...document.querySelectorAll(".game-card")];
+
+    function filterCards() {
+      const q = searchInput.value.trim().toLowerCase();
+      const players = playersInput.value.trim() === "" ? null : Number(playersInput.value);
+      for (const card of cards) {
+        const matchesTitle = q === "" || card.dataset.title.includes(q);
+        let matchesPlayers = true;
+        if (players !== null && Number.isFinite(players)) {
+          const minP = card.dataset.minPlayers === "" ? null : Number(card.dataset.minPlayers);
+          const maxP = card.dataset.maxPlayers === "" ? null : Number(card.dataset.maxPlayers);
+          matchesPlayers = minP !== null && maxP !== null && minP <= players && players <= maxP;
+        }
+        card.hidden = !(matchesTitle && matchesPlayers);
+      }
+    }
+
+    searchInput.addEventListener("input", filterCards);
+    playersInput.addEventListener("input", filterCards);
   })();
 </script>
 {% endif %}

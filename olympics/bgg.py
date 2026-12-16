@@ -1,6 +1,7 @@
+import html
 from dataclasses import dataclass
 from time import sleep
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from xml.etree import ElementTree
 
@@ -79,6 +80,14 @@ def search(query: str, players: int | None = None) -> list[SearchResult]:
     return filtered
 
 
+def safe_https_url(url: str) -> str:
+    url = url.strip()
+    if not url or len(url) > 1000:
+        return ""
+    parts = urlsplit(url)
+    return url if parts.scheme == "https" and parts.username is None else ""
+
+
 def details(game_id: int):
     node = fetch("thing", id=game_id).find("item")
     if node is None or node.get("id") != str(game_id) or node.get("type") != "boardgame":
@@ -87,11 +96,15 @@ def details(game_id: int):
     title = name.get("value", "") if name is not None else ""
     if not title or len(title) > 255:
         raise BGGError("BoardGameGeek returned an invalid game title.")
+    cover_url = safe_https_url(node.findtext("image", default="")) or safe_https_url(
+        node.findtext("thumbnail", default="")
+    )
     return {
         "title": title,
         "year": number(node, "yearpublished"),
-        "description": node.findtext("description", default=""),
+        "description": html.unescape(node.findtext("description", default="")),
         "min_players": number(node, "minplayers"),
         "max_players": number(node, "maxplayers"),
         "playing_time": number(node, "playingtime"),
+        "cover_url": cover_url,
     }
