@@ -15,7 +15,7 @@ The interface uses a dark holiday theme and adapts to phones and larger screens.
    docker compose up -d
    ```
 
-   The example uses `hematic/board-game-olympics:v0.8.0`. To build from source instead, set `OLYMPICS_IMAGE=board-game-olympics:local` and run `docker build -t board-game-olympics:local .` in place of `docker compose pull app`.
+   The example uses `hematic/board-game-olympics:v0.9.0`. To build from source instead, set `OLYMPICS_IMAGE=board-game-olympics:local` and run `docker build -t board-game-olympics:local .` in place of `docker compose pull app`.
 
 Use the site's HTTPS URL to sign in. The SQLite database lives on the `olympics-data` Compose volume. Keep one app replica and back up the volume before upgrading. Once an active organizer with a password exists, the bootstrap settings are ignored; remove the bootstrap username and password from `.env` and recreate the container to clear them from its environment. Changing those values never resets an existing password or promotes a family account.
 
@@ -81,4 +81,4 @@ docker compose --project-name olympics-restore run --rm --no-deps app python -c 
 
 ## Releases
 
-The [container workflow](.github/workflows/container.yml) runs Django tests and smoke-tests the image. Publishing a non-prerelease GitHub release tagged `vX.Y.Z` pushes the same tested Linux AMD64 image to `hematic/board-game-olympics:vX.Y.Z`. Before publishing, create that repository on Docker Hub and set the `DOCKERHUB_TOKEN` GitHub Actions secret to a Docker Hub access token with write access. For deployment, set `OLYMPICS_IMAGE` to the versioned Docker Hub image instead of the local build.
+The [container workflow](.github/workflows/container.yml) runs Django tests and smoke-tests the image. Publishing a non-prerelease GitHub release tagged `vX.Y.Z` pushes the same tested Linux AMD64 image to `hematic/board-game-olympics:vX.Y.Z` and `hematic/board-game-olympics:latest`. Before publishing, create that repository on Docker Hub and set the `DOCKERHUB_TOKEN` GitHub Actions secret to a Docker Hub access token with write access. For deployment, set `OLYMPICS_IMAGE` to the versioned Docker Hub image instead of the local build.

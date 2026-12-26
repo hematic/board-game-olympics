@@ -99,3 +99,5 @@ jobs:
           image="hematic/board-game-olympics:$VERSION"
           docker tag olympics-ci "$image"
           docker push "$image"
+          docker tag olympics-ci hematic/board-game-olympics:latest
+          docker push hematic/board-game-olympics:latest
