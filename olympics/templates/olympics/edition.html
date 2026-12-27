@@ -50,6 +50,7 @@
   {% elif edition.phase == 'play' %}
     <a href="{% url 'manage-edition' edition.year 'competitors' %}">Add competitors</a>
     <a href="{% url 'manage-edition' edition.year 'default-scoring' %}">Default scoring</a>
+    <a href="{% url 'manage-edition' edition.year 'swap' %}">Swap lineup games</a>
     <a href="{% url 'manage-edition' edition.year 'archive' %}">Finalize and archive</a>
   {% endif %}
     <a href="{% url 'manage-edition' edition.year 'delete' %}">Delete this year</a>

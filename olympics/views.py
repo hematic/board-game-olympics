@@ -412,6 +412,43 @@ def manage_edition(request, year, action):
                 edition.cutoff_reason = form.cleaned_data["reason"]
                 edition.phase = Phase.PLAY
                 edition.save(update_fields=["cutoff_reason", "phase"])
+    elif edition.phase == Phase.PLAY and action == "swap":
+        selected = nominees.filter(selected=True).order_by("title", "pk")
+        unselected = nominees.filter(selected=False).order_by("title", "pk")
+        form = build_form({
+            "remove": forms.ModelChoiceField(
+                selected,
+                label="Selected game to remove",
+                help_text="This game must not have recorded results.",
+            ),
+            "replacement": forms.ModelChoiceField(
+                unselected,
+                label="Game to add",
+                help_text="This game must be nominated but not currently in the lineup.",
+            ),
+        }, data)
+        if form.is_valid():
+            remove = form.cleaned_data["remove"]
+            replacement = form.cleaned_data["replacement"]
+            if remove.scored or remove.result_set.exists():
+                form.add_error("remove", "A game with recorded results cannot be replaced.")
+            elif replacement.scored or replacement.result_set.exists():
+                form.add_error("replacement", "A replacement game cannot already have recorded results.")
+            else:
+                remove.selected = False
+                remove.cutoff_tied = False
+                replacement.selected = True
+                replacement.cutoff_tied = False
+                Nomination.objects.bulk_update(
+                    [remove, replacement],
+                    ["selected", "cutoff_tied"],
+                )
+                return redirect("edition", year=year)
+        return form_page(
+            request, f"Swap a game in the {year} lineup", form, edition=edition,
+            hint="The lineup keeps the same number of games. Replacing a game does not change any voting totals.",
+            submit_label="Swap games",
+        )
     elif edition.phase == Phase.PLAY and action == "archive":
         form = build_form({}, data)
         if form.is_valid():
