@@ -442,6 +442,10 @@ class EditionWorkflowTests(TestCase):
 
         page = self.request("edition", year=2026)
         self.assertContains(page, "Swap lineup games")
+        swap_page = self.manage("swap", None)
+        self.assertContains(swap_page, selected.title)
+        self.assertContains(swap_page, replacement.title)
+        self.assertNotContains(swap_page, "Nomination object")
         response = self.manage("swap", {
             "remove": selected.pk,
             "replacement": replacement.pk,
