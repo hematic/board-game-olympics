@@ -123,6 +123,9 @@ class Nomination(models.Model):
             models.UniqueConstraint(fields=["edition", "game"], name="unique_edition_game")
         ]
 
+    def __str__(self):
+        return self.title
+
     @property
     def total_votes(self):
         return sum((self.edition.slots - index) * count
