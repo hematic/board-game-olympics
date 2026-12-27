@@ -429,6 +429,58 @@ class EditionWorkflowTests(TestCase):
         self.assertTrue(a.selected)
         self.assertFalse(b.selected)
 
+    def test_play_phase_can_swap_one_selected_game_for_one_unselected_game(self):
+        edition, games = self.draft(2, 3)
+        selected, unselected, replacement = games
+        for game in (selected, unselected):
+            game.selected = True
+            game.save(update_fields=["selected"])
+        replacement.selected = False
+        replacement.save(update_fields=["selected"])
+        edition.phase = Edition.Phase.PLAY
+        edition.save(update_fields=["phase"])
+
+        page = self.request("edition", year=2026)
+        self.assertContains(page, "Swap lineup games")
+        response = self.manage("swap", {
+            "remove": selected.pk,
+            "replacement": replacement.pk,
+        })
+        self.assertRedirects(response, "/editions/2026/", fetch_redirect_response=False)
+        selected.refresh_from_db()
+        unselected.refresh_from_db()
+        replacement.refresh_from_db()
+        self.assertFalse(selected.selected)
+        self.assertTrue(unselected.selected)
+        self.assertTrue(replacement.selected)
+        self.assertEqual(
+            edition.nomination_set.filter(selected=True).count(),
+            edition.slots,
+        )
+
+    def test_play_phase_cannot_swap_a_game_with_recorded_results(self):
+        edition, (selected, replacement, other) = self.draft(2, 3)
+        selected.selected = True
+        selected.scored = True
+        selected.save(update_fields=["selected", "scored"])
+        replacement.selected = False
+        replacement.save(update_fields=["selected"])
+        other.selected = True
+        other.save(update_fields=["selected"])
+        edition.phase = Edition.Phase.PLAY
+        edition.save(update_fields=["phase"])
+
+        response = self.manage("swap", {
+            "remove": selected.pk,
+            "replacement": replacement.pk,
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "A game with recorded results cannot be replaced.")
+        selected.refresh_from_db()
+        replacement.refresh_from_db()
+        self.assertTrue(selected.selected)
+        self.assertFalse(replacement.selected)
+
     def test_historical_records_can_have_gaps(self):
         edition, (first, second) = self.draft(1, 2, historical=True)
         self.assertEqual(self.manage("start", {}).status_code, 302)
